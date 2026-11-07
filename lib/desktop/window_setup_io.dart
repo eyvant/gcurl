@@ -1,0 +1,171 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:screen_retriever/screen_retriever.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:window_manager/window_manager.dart';
+
+const _kLeft = 'window.left';
+const _kTop = 'window.top';
+const _kWidth = 'window.width';
+const _kHeight = 'window.height';
+const _kMaximized = 'window.maximized';
+
+/// Preferred first-launch size; shrunk to fit small screens.
+const _defaultSize = Size(1360, 860);
+const _minimumSize = Size(420, 560);
+
+/// Share of the work area a first-launch window may take at most.
+const _maxScreenShare = 0.88;
+
+bool get _isDesktop => Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+Future<void> setupWindow() async {
+  if (!_isDesktop) return;
+  WidgetsFlutterBinding.ensureInitialized();
+  await windowManager.ensureInitialized();
+
+  // A hot restart keeps the native window: don't re-apply startup bounds.
+  if (await windowManager.isVisible()) {
+    _WindowMemory.instance.attach();
+    return;
+  }
+
+  final prefs = await SharedPreferences.getInstance();
+  final saved = _savedBounds(prefs);
+  final maximized = prefs.getBool(_kMaximized) ?? false;
+  final bounds = await _usable(saved) ? saved! : await _firstLaunchBounds();
+
+  await windowManager.waitUntilReadyToShow(
+    const WindowOptions(
+      title: 'gcurl',
+      minimumSize: _minimumSize,
+      titleBarStyle: TitleBarStyle.normal,
+    ),
+    () async {
+      await windowManager.setBounds(bounds);
+      if (maximized) await windowManager.maximize();
+      await windowManager.show();
+      await windowManager.focus();
+    },
+  );
+  _WindowMemory.instance.attach();
+}
+
+Rect? _savedBounds(SharedPreferences p) {
+  final l = p.getDouble(_kLeft);
+  final t = p.getDouble(_kTop);
+  final w = p.getDouble(_kWidth);
+  final h = p.getDouble(_kHeight);
+  if (l == null || t == null || w == null || h == null) return null;
+  return Rect.fromLTWH(l, t, w, h);
+}
+
+/// Saved bounds are only reused while a reasonable part of the window is
+/// still on a connected display (monitors get unplugged or rearranged).
+Future<bool> _usable(Rect? r) async {
+  if (r == null || r.width < _minimumSize.width || r.height < _minimumSize.height) {
+    return false;
+  }
+  try {
+    final displays = await screenRetriever.getAllDisplays();
+    for (final d in displays) {
+      final area = _workArea(d);
+      final overlap = area.intersect(r);
+      // Title bar region must be reachable: at least 120×40 visible.
+      if (overlap.width >= 120 && overlap.height >= 40 && r.top >= area.top - 8) {
+        return true;
+      }
+    }
+    return false;
+  } catch (_) {
+    return true; // Can't query displays: trust what we saved.
+  }
+}
+
+Rect _workArea(Display d) {
+  final pos = d.visiblePosition ?? Offset.zero;
+  final size = d.visibleSize ?? d.size;
+  return pos & size;
+}
+
+/// Centred on the primary display, at the preferred size or less.
+Future<Rect> _firstLaunchBounds() async {
+  try {
+    final area = _workArea(await screenRetriever.getPrimaryDisplay());
+    final w = math.min(_defaultSize.width, area.width * _maxScreenShare);
+    final h = math.min(_defaultSize.height, area.height * _maxScreenShare);
+    return Rect.fromCenter(
+      center: area.center,
+      width: math.max(w, _minimumSize.width),
+      height: math.max(h, _minimumSize.height),
+    );
+  } catch (_) {
+    return Offset(80, 60) & _defaultSize;
+  }
+}
+
+/// Persists the window bounds as the user moves, resizes or maximizes it.
+class _WindowMemory with WindowListener {
+  _WindowMemory._();
+  static final instance = _WindowMemory._();
+
+  bool _attached = false;
+  Timer? _debounce;
+
+  void attach() {
+    if (_attached) return;
+    _attached = true;
+    windowManager.addListener(this);
+    // Intercept close so the final bounds are written before exit.
+    windowManager.setPreventClose(true);
+  }
+
+  void _scheduleSave() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), _save);
+  }
+
+  Future<void> _save() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final maximized = await windowManager.isMaximized();
+      await prefs.setBool(_kMaximized, maximized);
+      // Keep the restored (normal) bounds while maximized/minimized/fullscreen.
+      if (maximized ||
+          await windowManager.isMinimized() ||
+          await windowManager.isFullScreen()) {
+        return;
+      }
+      final b = await windowManager.getBounds();
+      await prefs.setDouble(_kLeft, b.left);
+      await prefs.setDouble(_kTop, b.top);
+      await prefs.setDouble(_kWidth, b.width);
+      await prefs.setDouble(_kHeight, b.height);
+    } catch (_) {
+      // Best effort only.
+    }
+  }
+
+  @override
+  void onWindowMoved() => _scheduleSave();
+
+  @override
+  void onWindowResized() => _scheduleSave();
+
+  @override
+  void onWindowMaximize() => _scheduleSave();
+
+  @override
+  void onWindowUnmaximize() => _scheduleSave();
+
+  @override
+  Future<void> onWindowClose() async {
+    _debounce?.cancel();
+    await _save();
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
+  }
+}
