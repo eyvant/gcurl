@@ -26,6 +26,11 @@ const variant = IconVariant.prompt;
 
 const _out = 'assets/brand';
 
+/// Size of the artwork in the Android adaptive foreground (share of the
+/// 108 dp canvas). Large enough that the plate's edge is never visible,
+/// small enough that the glyph stays inside the masks.
+const adaptiveScale = 0.70;
+
 /// An icon source: paints the square icon full-bleed, and knows its corners.
 abstract class _Icon {
   /// Full-bleed square into [r] (no transparency).
@@ -159,22 +164,11 @@ class _ImageIcon implements _Icon {
 
   @override
   void foreground(Canvas c, Rect r) {
-    // The glyph can't be separated from the plate, so the whole artwork goes
-    // in the safe zone with its edge faded into the background layer.
-    final body = _centered(r, 0.70);
-    final k = body.width / square.width;
-    c.saveLayer(r, Paint());
-    rounded(c, body);
-    c.drawRRect(
-      RRect.fromRectAndRadius(body, Radius.circular(radius * k)),
-      Paint()
-        ..blendMode = BlendMode.dstIn
-        ..shader = const RadialGradient(
-          colors: [Colors.white, Colors.white, Color(0x00ffffff)],
-          stops: [0, 0.82, 1],
-        ).createShader(body.inflate(body.width * 0.06)),
-    );
-    c.restore();
+    // The glyph can't be separated from the plate, so the whole artwork is
+    // the foreground, scaled up until its edge and rounded corners fall
+    // outside every launcher mask (masks show the central 72 of 108 dp).
+    // Only the artwork's own plate is then visible: no seam, no halo.
+    rounded(c, _centered(r, adaptiveScale));
   }
 }
 

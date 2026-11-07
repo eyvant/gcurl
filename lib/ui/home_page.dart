@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -34,6 +35,12 @@ class _HomePageState extends State<HomePage> {
   bool _sidebar = true;
   List<HistoryEntry> _history = [];
 
+  /// Phone layout (set in build): one pane at a time.
+  bool _compact = false;
+
+  /// Visible pane in the phone layout: 0 = request, 1 = response.
+  int _pane = 0;
+
   @override
   void initState() {
     super.initState();
@@ -54,6 +61,7 @@ class _HomePageState extends State<HomePage> {
       _spec = spec;
       _url.text = spec.url;
       _generation++;
+      _pane = 0; // phones: show the request that was just loaded
     });
   }
 
@@ -70,7 +78,12 @@ class _HomePageState extends State<HomePage> {
       showAppToast(context, 'Invalid URL', tone: ToastTone.error);
       return;
     }
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      // Phones: show the response pane right away (spinner, then result).
+      if (_compact) _pane = 1;
+    });
+    if (_compact) FocusManager.instance.primaryFocus?.unfocus();
     final snapshot = _spec.copy()
       ..params.removeWhere((e) => e.key.isEmpty && e.value.isEmpty)
       ..headers.removeWhere((e) => e.key.isEmpty && e.value.isEmpty)
@@ -202,14 +215,30 @@ class _HomePageState extends State<HomePage> {
       );
       final response = ResponseView(result: _result, loading: _loading);
 
+      // Phones: one card at a time (Request | Response) so the editor keeps
+      // the full height, even with the on-screen keyboard up.
+      _compact = c.maxWidth < 600;
+
       final main = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _header(context, wide, gutter),
+          if (_compact)
+            Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 10),
+              child: _paneSwitch(context),
+            ),
           Expanded(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, gutter),
-              child: sideBySide
+              padding: EdgeInsets.fromLTRB(gutter, _compact ? 0 : 4, gutter, gutter),
+              child: _compact
+                  // IndexedStack keeps the editor's state (and text) alive.
+                  ? IndexedStack(
+                      index: _pane,
+                      sizing: StackFit.expand,
+                      children: [editor, response],
+                    )
+                  : sideBySide
                   ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Expanded(child: editor),
                       SizedBox(width: gutter * 0.75),
@@ -251,6 +280,51 @@ class _HomePageState extends State<HomePage> {
         ),
       );
     });
+  }
+
+  /// Request | Response switch for phone layouts; the Response label carries
+  /// the last status so it's visible without switching.
+  Widget _paneSwitch(BuildContext context) {
+    final p = AppPalette.of(context);
+    final t = Theme.of(context).textTheme.titleSmall?.copyWith(color: p.label);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final r = _result;
+    Widget responseLabel = Text('Response', style: t);
+    if (_loading) {
+      responseLabel = Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('Response', style: t),
+        const SizedBox(width: 8),
+        const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+      ]);
+    } else if (r != null) {
+      responseLabel = Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('Response', style: t),
+        const SizedBox(width: 8),
+        Text(r.isError ? 'ERR' : '${r.statusCode}',
+            style: AppDesign.mono(context, size: 12.5, color: p.status(r.statusCode))
+                .copyWith(fontWeight: FontWeight.w700)),
+      ]);
+    }
+    return SizedBox(
+      width: double.infinity,
+      child: CupertinoSlidingSegmentedControl<int>(
+        groupValue: _pane,
+        backgroundColor: p.label.withValues(alpha: dark ? 0.07 : 0.05),
+        thumbColor: dark ? const Color(0xff2c3544) : Colors.white,
+        padding: const EdgeInsets.all(3),
+        children: {
+          0: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Text('Request', style: t),
+          ),
+          1: Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: responseLabel),
+        },
+        onValueChanged: (v) {
+          FocusScope.of(context).unfocus();
+          setState(() => _pane = v ?? 0);
+        },
+      ),
+    );
   }
 
   Widget _header(BuildContext context, bool wide, double gutter) {
@@ -346,17 +420,18 @@ class _HomePageState extends State<HomePage> {
           ),
       ],
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
-        margin: const EdgeInsets.only(right: 10),
+        // Phones: hug the method name so the URL keeps the room.
+        padding: EdgeInsets.fromLTRB(_compact ? 10 : 14, 0, _compact ? 4 : 8, 0),
+        margin: EdgeInsets.only(right: _compact ? 6 : 10),
         decoration: BoxDecoration(border: Border(right: BorderSide(color: p.border))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(
-            width: 62,
+            width: _compact ? null : 62,
             child: Text(_spec.method,
-                style: AppDesign.mono(context, size: 13.5, color: p.method(_spec.method))
+                style: AppDesign.mono(context, size: _compact ? 12.5 : 13.5, color: p.method(_spec.method))
                     .copyWith(fontWeight: FontWeight.w700)),
           ),
-          Icon(Icons.expand_more_rounded, size: 18, color: p.tertiaryLabel),
+          Icon(Icons.expand_more_rounded, size: _compact ? 15 : 18, color: p.tertiaryLabel),
         ]),
       ),
     );
@@ -370,7 +445,7 @@ class _HomePageState extends State<HomePage> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
         prefixIcon: methodMenu,
         prefixIconConstraints: const BoxConstraints(minHeight: 44),
-        hintText: 'https://api.example.com/path  ·  or paste a curl command',
+        hintText: _compact ? 'URL or curl command' : 'https://api.example.com/path  ·  or paste a curl command',
         suffixIcon: _url.text.isEmpty
             ? null
             : IconButton(

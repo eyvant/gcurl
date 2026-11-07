@@ -121,6 +121,31 @@ class _RequestEditorState extends State<RequestEditor> {
     );
   }
 
+  /// Choice chips on one line, scrolling sideways when they don't fit
+  /// (instead of wrapping onto a second row on phones).
+  Widget _chipRow(List<Widget> chips) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (var i = 0; i < chips.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            chips[i],
+          ],
+        ]),
+      );
+
+  /// Action at the end of a chip row: labelled on wide screens, icon-only
+  /// (with tooltip) on phones.
+  Widget _trailingAction(IconData icon, String label, VoidCallback onPressed) {
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return IconButton(
+        tooltip: label,
+        icon: Icon(icon, size: 18, color: AppPalette.of(context).accent),
+        onPressed: onPressed,
+      );
+    }
+    return TextButton.icon(icon: Icon(icon, size: 16), label: Text(label), onPressed: onPressed);
+  }
+
   Widget _bodyTab(BuildContext context) {
     final p = AppPalette.of(context);
     return Column(
@@ -131,28 +156,20 @@ class _RequestEditorState extends State<RequestEditor> {
           child: Row(
             children: [
               Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final t in BodyType.values)
-                      ChoiceChip(
-                        label: Text(t.label),
-                        selected: spec.bodyType == t,
-                        onSelected: (_) {
-                          spec.bodyType = t;
-                          _changed();
-                        },
-                      ),
-                  ],
-                ),
+                child: _chipRow([
+                  for (final t in BodyType.values)
+                    ChoiceChip(
+                      label: Text(t.label),
+                      selected: spec.bodyType == t,
+                      onSelected: (_) {
+                        spec.bodyType = t;
+                        _changed();
+                      },
+                    ),
+                ]),
               ),
               if (spec.bodyType == BodyType.json)
-                TextButton.icon(
-                  icon: const Icon(AppIcons.wand, size: 16),
-                  label: const Text('Format'),
-                  onPressed: _formatJson,
-                ),
+                _trailingAction(AppIcons.wand, 'Format', _formatJson),
             ],
           ),
         ),
@@ -403,7 +420,7 @@ class _RequestEditorState extends State<RequestEditor> {
           child: Row(
             children: [
               Expanded(
-                child: Wrap(spacing: 6, runSpacing: 6, children: [
+                child: _chipRow([
                   for (final s in ShellStyle.values)
                     ChoiceChip(
                       label: Text(s.label),
@@ -412,14 +429,10 @@ class _RequestEditorState extends State<RequestEditor> {
                     ),
                 ]),
               ),
-              TextButton.icon(
-                icon: const Icon(AppIcons.copy, size: 16),
-                label: const Text('Copy'),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: cmd));
-                  showAppToast(context, 'curl command copied');
-                },
-              ),
+              _trailingAction(AppIcons.copy, 'Copy', () {
+                Clipboard.setData(ClipboardData(text: cmd));
+                showAppToast(context, 'curl command copied');
+              }),
             ],
           ),
         ),

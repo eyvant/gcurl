@@ -103,6 +103,9 @@ flutter_launcher_icons:
   android: true
   adaptive_icon_background: assets/brand/app_icon_background.png
   adaptive_icon_foreground: assets/brand/app_icon_foreground.png
+  # The foreground PNG already sizes the artwork for the launcher masks
+  # (adaptiveScale in tool/icon/render_icon_test.dart): no extra inset.
+  adaptive_icon_foreground_inset: 0
   ios: true
   image_path_ios: assets/brand/app_icon_full_bleed.png
   remove_alpha_ios: true
