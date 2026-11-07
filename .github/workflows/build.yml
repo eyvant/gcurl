@@ -11,6 +11,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only by default; only the release job may write.
+permissions:
+  contents: read
+
 env:
   FLUTTER_VERSION: '3.47.4'
 
@@ -146,3 +150,63 @@ jobs:
           name: gcurl-linux-x64
           path: dist/gcurl-linux-x64.tar.gz
           if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: github.ref_type == 'tag'
+    needs: [android, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p release
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "artifacts/gcurl-android/flutter-apk/app-$abi-release.apk" "release/gcurl-$version-android-$abi.apk"
+          done
+          (cd artifacts/gcurl-windows-x64 && zip -qr "../../release/gcurl-$version-windows-x64.zip" .)
+          cp artifacts/gcurl-linux-x64/gcurl-linux-x64.tar.gz "release/gcurl-$version-linux-x64.tar.gz"
+          (cd release && sha256sum * > SHA256SUMS)
+          ls -l release
+      - name: Release notes
+        env:
+          CERT: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cat > notes.md <<NOTES
+          ## Downloads
+
+          | Platform | File |
+          |---|---|
+          | Windows 10/11 (x64) | \`gcurl-$version-windows-x64.zip\` |
+          | Android, most phones | \`gcurl-$version-android-arm64-v8a.apk\` |
+          | Android, older 32-bit phones | \`gcurl-$version-android-armeabi-v7a.apk\` |
+          | Android, x86_64 / emulators | \`gcurl-$version-android-x86_64.apk\` |
+          | Linux (x64) | \`gcurl-$version-linux-x64.tar.gz\` |
+
+          **Windows:** unzip anywhere and run \`gcurl.exe\`. The app is not code-signed yet, so SmartScreen may warn on first start: choose *More info → Run anyway*.
+
+          **Android:** allow installing from your browser or file manager when asked. APKs are signed with the gcurl release key; certificate SHA-256: \`${CERT:-see README}\`.
+
+          **Linux:** extract and run \`./gcurl\`. Needs GTK 3, present on mainstream desktops.
+
+          Verify downloads against \`SHA256SUMS\`.
+          NOTES
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" release/* \
+              --title "gcurl ${GITHUB_REF_NAME#v}" \
+              --notes-file notes.md --generate-notes --verify-tag
+          fi
