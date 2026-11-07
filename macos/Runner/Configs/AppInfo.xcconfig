@@ -8,7 +8,7 @@
 PRODUCT_NAME = gcurl
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.gcurl.gcurl
+PRODUCT_BUNDLE_IDENTIFIER = com.eyvant.gcurl
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.gcurl. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 Eyvant. All rights reserved.
