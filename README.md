@@ -52,7 +52,8 @@ In CI the same values come from repository secrets — `ANDROID_KEYSTORE_BASE64`
 (the `.jks`, base64-encoded), `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
 `ANDROID_KEY_PASSWORD` — and the optional repository variable
 `ANDROID_CERT_SHA256` (lowercase hex, no colons) makes the build fail if the
-APKs end up signed with any other certificate.
+APKs end up signed with any other certificate. Tag builds fail outright when
+the secrets are missing, so a Release never ships debug-signed APKs.
 
 ## CI
 
