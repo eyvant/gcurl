@@ -25,8 +25,8 @@ controls redirects and TLS checks itself.
 
 ## App icon
 
-The icon artwork is `assets/brand/source/gcurl_icon.webp`. Regenerate all
-platform icons after changing it:
+The icon is drawn in code (`IconVariant.flat` in `tool/icon/icon_painter.dart`).
+Regenerate all platform icons after changing it:
 
 ```bash
 flutter test tool/icon/render_icon_test.dart

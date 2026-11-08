@@ -19,10 +19,10 @@ import 'icon_painter.dart';
 
 /// Master artwork; set to null to use [variant] instead.
 // ignore: unnecessary_nullable_for_final_variable_declarations
-const String? sourceImage = 'assets/brand/source/gcurl_icon.webp';
+const String? sourceImage = null;
 
 /// Code-drawn variant used when [sourceImage] is null.
-const variant = IconVariant.prompt;
+const variant = IconVariant.flat;
 
 const _out = 'assets/brand';
 

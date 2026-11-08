@@ -17,6 +17,10 @@ enum IconVariant {
 
   /// Just a bold white `>_` on a bright blue gradient.
   prompt,
+
+  /// The brand mark: flat white `g` and curved arrow, no shadows, on a blue
+  /// gradient.
+  flat,
 }
 
 /// Paints the gcurl icon full-bleed into a square of [size].
@@ -29,7 +33,17 @@ void paintIcon(Canvas c, double size, IconVariant v,
   Offset p(double x, double y) => Offset(x * s, y * s);
   final full = Offset.zero & Size(s, s);
 
-  if (background && v == IconVariant.prompt) {
+  if (background && v == IconVariant.flat) {
+    c.drawRect(
+      full,
+      Paint()
+        ..shader = Gradient.linear(p(0, 0), p(1, 1), const [
+          Color(0xff1a9dff),
+          Color(0xff0a50f5),
+          Color(0xff0422c0),
+        ], const [0, 0.5, 1]),
+    );
+  } else if (background && v == IconVariant.prompt) {
     // Brighter, flatter plate: sky blue top-left to deep blue bottom-right.
     c.drawRect(
       full,
@@ -81,6 +95,8 @@ void paintIcon(Canvas c, double size, IconVariant v,
       _window(c, s, p);
     case IconVariant.prompt:
       _prompt(c, s, p);
+    case IconVariant.flat:
+      _flat(c, s);
   }
 }
 
@@ -231,6 +247,57 @@ void _window(Canvas c, double s, Offset Function(double, double) p) {
   final white = _stroke(w, const Color(0xffffffff));
   c.drawPath(_chevron(p(0.29, 0.465), p(0.385, 0.545), p(0.29, 0.625)), white);
   c.drawPath(_line(p(0.45, 0.625), p(0.585, 0.625)), white);
+}
+
+/// The brand mark in flat white. Coordinates are on a 1024 grid, traced from
+/// `assets/brand/source/gcurl_icon.webp`.
+void _flat(Canvas c, double s) {
+  final g = Path()
+    ..fillType = PathFillType.evenOdd
+    ..moveTo(530, 322)
+    ..lineTo(530, 303)
+    ..quadraticBezierTo(530, 293, 540, 293)
+    ..lineTo(618, 293)
+    ..quadraticBezierTo(628, 293, 628, 303)
+    ..lineTo(628, 590)
+    ..cubicTo(628, 720, 530, 797, 395, 797)
+    ..cubicTo(290, 797, 220, 755, 185, 692)
+    ..quadraticBezierTo(179, 681, 191, 677)
+    ..lineTo(270, 645)
+    ..quadraticBezierTo(281, 641, 287, 651)
+    ..cubicTo(310, 688, 345, 703, 395, 703)
+    ..cubicTo(470, 703, 522, 665, 522, 590)
+    ..lineTo(522, 585)
+    ..quadraticBezierTo(522, 576, 514, 582)
+    ..cubicTo(480, 607, 445, 622, 405, 622)
+    ..cubicTo(295, 622, 202, 550, 202, 452)
+    ..cubicTo(202, 355, 295, 283, 405, 283)
+    ..cubicTo(455, 283, 498, 297, 530, 322)
+    ..close()
+    ..addOval(Rect.fromCenter(center: const Offset(418, 452), width: 210, height: 174));
+
+  final arrow = Path()
+    ..moveTo(381, 238)
+    ..cubicTo(450, 180, 535, 153, 625, 153)
+    ..cubicTo(790, 153, 912, 280, 909, 463)
+    ..lineTo(968, 463)
+    ..quadraticBezierTo(985, 463, 975, 480)
+    ..lineTo(860, 620)
+    ..quadraticBezierTo(847, 633, 834, 620)
+    ..lineTo(719, 484)
+    ..quadraticBezierTo(708, 463, 725, 463)
+    ..lineTo(806, 463)
+    ..cubicTo(808, 320, 715, 205, 580, 205)
+    ..cubicTo(510, 205, 450, 218, 388, 245)
+    ..quadraticBezierTo(377, 248, 381, 238)
+    ..close();
+
+  final white = Paint()..color = const Color(0xffffffff);
+  c.save();
+  c.scale(s / 1024);
+  c.drawPath(g, white);
+  c.drawPath(arrow, white);
+  c.restore();
 }
 
 void _prompt(Canvas c, double s, Offset Function(double, double) p) {
