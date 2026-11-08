@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, exit;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -113,6 +113,7 @@ class _WindowMemory with WindowListener {
   static final instance = _WindowMemory._();
 
   bool _attached = false;
+  bool _closing = false;
   Timer? _debounce;
 
   void attach() {
@@ -163,9 +164,15 @@ class _WindowMemory with WindowListener {
 
   @override
   Future<void> onWindowClose() async {
+    if (_closing) return;
+    _closing = true;
     _debounce?.cancel();
     await _save();
-    await windowManager.setPreventClose(false);
-    await windowManager.destroy();
+    await windowManager.hide();
+    // Exit from Dart only. windowManager.destroy() just posts WM_QUIT, which
+    // leaves the window on screen while the engine tears down (seconds), and
+    // racing that teardown with exit() can leave a windowless process that
+    // keeps the executable locked.
+    exit(0);
   }
 }
