@@ -17,6 +17,8 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.47.4'
+  # Shown in the app's version footer (lib/core/build_info.dart).
+  GIT_COMMIT_DEFINE: --dart-define=GIT_COMMIT=${{ github.sha }}
 
 jobs:
   check:
@@ -86,8 +88,8 @@ jobs:
             printf 'keyPassword=%s\n' "$KEY_PASSWORD"
           } > android/key.properties
           echo "SIGNED_RELEASE=1" >> "$GITHUB_ENV"
-      - run: flutter build apk --release --split-per-abi
-      - run: flutter build appbundle --release
+      - run: flutter build apk --release --split-per-abi ${{ env.GIT_COMMIT_DEFINE }}
+      - run: flutter build appbundle --release ${{ env.GIT_COMMIT_DEFINE }}
       - name: Check signing certificate
         if: env.SIGNED_RELEASE == '1'
         env:
@@ -123,7 +125,7 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: flutter build windows --release
+      - run: flutter build windows --release ${{ env.GIT_COMMIT_DEFINE }}
       - uses: actions/upload-artifact@v7
         with:
           name: gcurl-windows-x64
@@ -145,7 +147,7 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: flutter build linux --release
+      - run: flutter build linux --release ${{ env.GIT_COMMIT_DEFINE }}
       - name: Package
         run: |
           mkdir -p dist

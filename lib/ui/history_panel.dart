@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../core/build_info.dart';
 import '../models/request_spec.dart';
 import 'design.dart';
 
@@ -103,6 +105,7 @@ class _HistoryPanelState extends State<HistoryPanel> {
                     ),
                   ),
           ),
+          const _VersionFooter(),
         ],
       ),
     );
@@ -125,6 +128,43 @@ class _HistoryPanelState extends State<HistoryPanel> {
       ),
     );
     if (ok == true) widget.onClear();
+  }
+}
+
+/// App version and build commit; tap to copy.
+class _VersionFooter extends StatelessWidget {
+  const _VersionFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    return FutureBuilder<BuildInfo>(
+      future: BuildInfo.load(),
+      builder: (context, snap) {
+        final info = snap.data;
+        if (info == null) return const SizedBox(height: 36);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          child: Tooltip(
+            message: '${info.full}\nClick to copy',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppDesign.radiusControl),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: info.full));
+                showAppToast(context, 'Version copied');
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Text(
+                  info.label,
+                  style: AppDesign.mono(context, size: 11.5, color: p.tertiaryLabel),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 
