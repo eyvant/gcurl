@@ -541,6 +541,62 @@ class AppCard extends StatelessWidget {
       );
 }
 
+/// Fades the edges of a horizontal scroller that has more content that way,
+/// so clipped items read as "scroll for more" rather than as stray glyphs.
+class AppEdgeFade extends StatefulWidget {
+  const AppEdgeFade({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<AppEdgeFade> createState() => _AppEdgeFadeState();
+}
+
+class _AppEdgeFadeState extends State<AppEdgeFade> {
+  static const _fadeWidth = 24.0;
+
+  bool _fadeStart = false;
+  bool _fadeEnd = false;
+
+  void _update(ScrollMetrics m) {
+    if (m.axis != Axis.horizontal) return;
+    final start = m.extentBefore > 0.5;
+    final end = m.extentAfter > 0.5;
+    if (start != _fadeStart || end != _fadeEnd) {
+      setState(() {
+        _fadeStart = start;
+        _fadeEnd = end;
+      });
+    }
+  }
+
+  bool _onNotification(Notification n) {
+    if (n is ScrollMetricsNotification && n.depth == 0) _update(n.metrics);
+    if (n is ScrollUpdateNotification && n.depth == 0) _update(n.metrics);
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<Notification>(
+        onNotification: _onNotification,
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) {
+            final stop = bounds.width > _fadeWidth * 2 ? _fadeWidth / bounds.width : 0.0;
+            return LinearGradient(
+              colors: [
+                _fadeStart ? Colors.transparent : Colors.black,
+                Colors.black,
+                Colors.black,
+                _fadeEnd ? Colors.transparent : Colors.black,
+              ],
+              stops: [0, stop, 1 - stop, 1],
+            ).createShader(bounds);
+          },
+          child: widget.child,
+        ),
+      );
+}
+
 /// Uppercase overline above fields and in-card groups.
 class AppFieldLabel extends StatelessWidget {
   const AppFieldLabel(this.text, {super.key});

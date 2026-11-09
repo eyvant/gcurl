@@ -9,6 +9,9 @@ import '../models/request_spec.dart';
 import 'design.dart';
 import 'kv_editor.dart';
 
+/// Below this card width the tabs tighten and chip-row actions go icon-only.
+const _compactWidth = 440.0;
+
 /// Card with tabs for everything except method + URL.
 /// Rebuild with a new [Key] whenever [spec] is replaced.
 class RequestEditor extends StatefulWidget {
@@ -75,70 +78,81 @@ class _RequestEditorState extends State<RequestEditor> {
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      child: DefaultTabController(
-        length: 6,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 8, top: 4),
-              child: TabBar(
-                isScrollable: true,
-                tabs: [
-                  _tab('Params', count: _count(spec.params)),
-                  _tab('Headers', count: _count(spec.headers)),
-                  _tab('Body', dot: spec.bodyType != BodyType.none),
-                  _tab('Auth', dot: spec.authType != AuthType.none),
-                  _tab('Options'),
-                  _tab('cURL'),
-                ],
-              ),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  KvEditor(
-                    items: spec.params,
-                    onChanged: _changed,
-                    keyHint: 'Parameter',
+      child: LayoutBuilder(builder: (context, c) {
+        final compact = c.maxWidth < _compactWidth;
+        return DefaultTabController(
+          length: 6,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 8, top: 4),
+                child: AppEdgeFade(
+                  child: TabBar(
+                    isScrollable: true,
+                    labelPadding: compact ? const EdgeInsets.symmetric(horizontal: 6) : null,
+                    tabs: [
+                      _tab('Params', count: _count(spec.params)),
+                      _tab('Headers', count: _count(spec.headers)),
+                      _tab('Body', dot: spec.bodyType != BodyType.none),
+                      _tab('Auth', dot: spec.authType != AuthType.none),
+                      _tab('Options'),
+                      _tab('cURL'),
+                    ],
                   ),
-                  KvEditor(
-                    items: spec.headers,
-                    onChanged: _changed,
-                    keyHint: 'Header',
-                    keySuggestions: commonHeaders,
-                  ),
-                  _bodyTab(context),
-                  _authTab(context),
-                  _optionsTab(context),
-                  _curlTab(context),
-                ],
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    KvEditor(
+                      items: spec.params,
+                      onChanged: _changed,
+                      keyHint: 'Parameter',
+                    ),
+                    KvEditor(
+                      items: spec.headers,
+                      onChanged: _changed,
+                      keyHint: 'Header',
+                      keySuggestions: commonHeaders,
+                    ),
+                    _bodyTab(context, compact),
+                    _authTab(context),
+                    _optionsTab(context),
+                    _curlTab(context, compact),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
     );
   }
 
   /// Choice chips on one line, scrolling sideways when they don't fit
   /// (instead of wrapping onto a second row on phones).
-  Widget _chipRow(List<Widget> chips) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (var i = 0; i < chips.length; i++) ...[
-            if (i > 0) const SizedBox(width: 6),
-            chips[i],
-          ],
-        ]),
+  Widget _chipRow(List<Widget> chips) => AppEdgeFade(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (var i = 0; i < chips.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              chips[i],
+            ],
+          ]),
+        ),
       );
 
-  /// Action at the end of a chip row: labelled on wide screens, icon-only
-  /// (with tooltip) on phones.
-  Widget _trailingAction(IconData icon, String label, VoidCallback onPressed) {
-    if (MediaQuery.sizeOf(context).width < 600) {
+  /// Action at the end of a chip row: labelled when the card has room,
+  /// icon-only (with tooltip) when it doesn't.
+  Widget _trailingAction(IconData icon, String label, VoidCallback onPressed,
+      {required bool compact}) {
+    if (compact) {
       return IconButton(
         tooltip: label,
+        constraints: const BoxConstraints(minWidth: 34, minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         icon: Icon(icon, size: 18, color: AppPalette.of(context).accent),
         onPressed: onPressed,
       );
@@ -146,7 +160,7 @@ class _RequestEditorState extends State<RequestEditor> {
     return TextButton.icon(icon: Icon(icon, size: 16), label: Text(label), onPressed: onPressed);
   }
 
-  Widget _bodyTab(BuildContext context) {
+  Widget _bodyTab(BuildContext context, bool compact) {
     final p = AppPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,7 +173,7 @@ class _RequestEditorState extends State<RequestEditor> {
                 child: _chipRow([
                   for (final t in BodyType.values)
                     ChoiceChip(
-                      label: Text(t.label),
+                      label: Text(compact && t == BodyType.form ? 'Form' : t.label),
                       selected: spec.bodyType == t,
                       onSelected: (_) {
                         spec.bodyType = t;
@@ -169,7 +183,7 @@ class _RequestEditorState extends State<RequestEditor> {
                 ]),
               ),
               if (spec.bodyType == BodyType.json)
-                _trailingAction(AppIcons.wand, 'Format', _formatJson),
+                _trailingAction(AppIcons.wand, 'Format', _formatJson, compact: compact),
             ],
           ),
         ),
@@ -409,7 +423,7 @@ class _RequestEditorState extends State<RequestEditor> {
     );
   }
 
-  Widget _curlTab(BuildContext context) {
+  Widget _curlTab(BuildContext context, bool compact) {
     final p = AppPalette.of(context);
     final cmd = toCurl(spec, style: _shell);
     return Column(
@@ -432,7 +446,7 @@ class _RequestEditorState extends State<RequestEditor> {
               _trailingAction(AppIcons.copy, 'Copy', () {
                 Clipboard.setData(ClipboardData(text: cmd));
                 showAppToast(context, 'curl command copied');
-              }),
+              }, compact: compact),
             ],
           ),
         ),

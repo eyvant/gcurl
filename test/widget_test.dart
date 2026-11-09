@@ -1,6 +1,9 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gcurl/core/curl_command.dart';
 import 'package:gcurl/models/request_spec.dart';
+import 'package:gcurl/ui/design.dart';
+import 'package:gcurl/ui/request_editor.dart';
 
 void main() {
   group('parseCurl', () {
@@ -66,6 +69,43 @@ void main() {
         expect(back.headers.first.value, "it's \"quoted\"", reason: style.name);
         expect(back.followRedirects, isTrue);
       }
+    });
+  });
+
+  group('RequestEditor adapts to its card width, not the window', () {
+    Future<void> pumpBodyTab(WidgetTester tester, double cardWidth) async {
+      tester.view.physicalSize = const Size(1400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppDesign.theme(Brightness.light),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: cardWidth,
+              height: 500,
+              child: RequestEditor(
+                spec: RequestSpec(bodyType: BodyType.json),
+                onChanged: () {},
+                lowLevelOptions: false,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Body'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('narrow card shows an icon-only Format action', (tester) async {
+      await pumpBodyTab(tester, 360);
+      expect(find.text('Format'), findsNothing);
+      expect(find.byTooltip('Format'), findsOneWidget);
+    });
+
+    testWidgets('wide card shows the labelled Format action', (tester) async {
+      await pumpBodyTab(tester, 700);
+      expect(find.text('Format'), findsOneWidget);
     });
   });
 
