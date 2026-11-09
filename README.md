@@ -23,6 +23,18 @@ browser only lets a request through when the server allows cross-origin
 access (CORS), forbids headers such as `Cookie`, `Host` and `User-Agent`, and
 controls redirects and TLS checks itself.
 
+## Local release build
+
+`tool/build.py` (Python 3.9+, no dependencies) builds Android APKs and a Windows
+zip into `dist/`, named `gcurl-<version>-<hash>-…`. The version comes from
+`pubspec.yaml`, and the app's sidebar footer shows the same commit (`-dirty` in
+a file name means the tree had uncommitted changes).
+
+```bash
+python tool/build.py           # both platforms
+python tool/build.py android   # or windows
+```
+
 ## App icon
 
 The icon is drawn in code (`IconVariant.flat` in `tool/icon/icon_painter.dart`).
