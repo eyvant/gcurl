@@ -279,6 +279,29 @@ class _HistoryRow extends StatefulWidget {
 
 class _HistoryRowState extends State<_HistoryRow> {
   bool _hover = false;
+  Offset? _pressAt;
+
+  Future<void> _showMenu() async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final box = context.findRenderObject() as RenderBox;
+    final at = _pressAt ?? box.localToGlobal(box.size.center(Offset.zero));
+    final danger = AppPalette.of(context).danger;
+    final action = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(at & Size.zero, Offset.zero & overlay.size),
+      items: [
+        PopupMenuItem(
+          value: widget.onRename,
+          child: Text(widget.entry.isNamed ? 'Rename' : 'Add name'),
+        ),
+        PopupMenuItem(
+          value: widget.onDelete,
+          child: Text('Remove', style: TextStyle(color: danger)),
+        ),
+      ],
+    );
+    action?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -291,9 +314,12 @@ class _HistoryRowState extends State<_HistoryRow> {
       onExit: (_) => setState(() => _hover = false),
       child: InkWell(
         onTap: widget.onTap,
-        // Touch has no hover, so long-press (and right-click) also rename.
-        onLongPress: widget.onRename,
-        onSecondaryTap: widget.onRename,
+        // Touch has no hover buttons, so long-press (and right-click) opens
+        // a menu with the same actions.
+        onTapDown: (d) => _pressAt = d.globalPosition,
+        onSecondaryTapDown: (d) => _pressAt = d.globalPosition,
+        onLongPress: _showMenu,
+        onSecondaryTap: _showMenu,
         borderRadius: BorderRadius.circular(AppDesign.radiusControl),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),

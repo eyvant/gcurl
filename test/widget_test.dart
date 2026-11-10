@@ -138,7 +138,8 @@ void main() {
     });
   });
 
-  testWidgets('a history row can be named from the sidebar', (tester) async {
+  testWidgets('a history row can be named and removed by long-press', (tester) async {
+    var removed = false;
     final e = HistoryEntry(
       spec: RequestSpec(method: 'POST', url: 'https://app.example.com/v1/send'),
       time: DateTime.now(),
@@ -151,9 +152,9 @@ void main() {
           width: 280,
           child: StatefulBuilder(
             builder: (context, setState) => HistoryPanel(
-              entries: [e],
+              entries: [if (!removed) e],
               onSelect: (_) {},
-              onDelete: (_) {},
+              onDelete: (_) => setState(() => removed = true),
               onRename: (entry, name) => setState(() => entry.name = name),
               onClear: () {},
               onNew: () {},
@@ -164,12 +165,23 @@ void main() {
     ));
     await tester.longPress(find.text('app.example.com'));
     await tester.pumpAndSettle();
+    expect(find.text('Remove'), findsOneWidget);
+    await tester.tap(find.text('Add name'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '  Send SMS ');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(e.name, 'Send SMS');
     expect(find.text('Send SMS'), findsOneWidget);
     expect(find.text('app.example.com/v1/send'), findsOneWidget);
+
+    await tester.longPress(find.text('Send SMS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(removed, isTrue);
+    expect(find.text('Send SMS'), findsNothing);
   });
 
   testWidgets('named rows are pinned under Saved in name order', (tester) async {
