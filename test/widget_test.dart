@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gcurl/core/curl_command.dart';
+import 'package:gcurl/core/history_store.dart';
 import 'package:gcurl/models/request_spec.dart';
 import 'package:gcurl/ui/design.dart';
+import 'package:gcurl/ui/history_panel.dart';
 import 'package:gcurl/ui/request_editor.dart';
 
 void main() {
@@ -107,6 +109,96 @@ void main() {
       await pumpBodyTab(tester, 700);
       expect(find.text('Format'), findsOneWidget);
     });
+  });
+
+  group('history names', () {
+    HistoryEntry entry(int i, {String name = ''}) => HistoryEntry(
+          spec: RequestSpec(url: 'https://h/$i'),
+          time: DateTime(2026, 1, 1).subtract(Duration(minutes: i)),
+          name: name,
+        );
+
+    test('name survives a JSON round trip and is optional', () {
+      final back = HistoryEntry.fromJson(entry(0, name: 'Send SMS').toJson());
+      expect(back.name, 'Send SMS');
+      expect(entry(0).toJson().containsKey('name'), isFalse);
+      expect(HistoryEntry.fromJson(entry(0).toJson()).isNamed, isFalse);
+    });
+
+    test('trim drops the oldest unnamed entries before named ones', () {
+      final all = [
+        for (var i = 0; i < HistoryStore.maxEntries + 5; i++)
+          entry(i, name: i == HistoryStore.maxEntries + 4 ? 'keep' : ''),
+      ];
+      final trimmed = HistoryStore.trim(all);
+      expect(trimmed.length, HistoryStore.maxEntries);
+      expect(trimmed.last.name, 'keep');
+      expect(trimmed.first.spec.url, 'https://h/0');
+    });
+  });
+
+  testWidgets('a history row can be named from the sidebar', (tester) async {
+    final e = HistoryEntry(
+      spec: RequestSpec(method: 'POST', url: 'https://app.example.com/v1/send'),
+      time: DateTime.now(),
+      statusCode: 201,
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: AppDesign.theme(Brightness.light),
+      home: Scaffold(
+        body: SizedBox(
+          width: 280,
+          child: StatefulBuilder(
+            builder: (context, setState) => HistoryPanel(
+              entries: [e],
+              onSelect: (_) {},
+              onDelete: (_) {},
+              onRename: (entry, name) => setState(() => entry.name = name),
+              onClear: () {},
+              onNew: () {},
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.longPress(find.text('app.example.com'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '  Send SMS ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(e.name, 'Send SMS');
+    expect(find.text('Send SMS'), findsOneWidget);
+    expect(find.text('app.example.com/v1/send'), findsOneWidget);
+  });
+
+  testWidgets('named rows are pinned under Saved in name order', (tester) async {
+    HistoryEntry e(String host, int minutesAgo, [String name = '']) => HistoryEntry(
+          spec: RequestSpec(url: 'https://$host/'),
+          time: DateTime.now().subtract(Duration(minutes: minutesAgo)),
+          name: name,
+        );
+    final entries = [e('new.test', 1), e('z.test', 2, 'Zulu'), e('old.test', 3), e('a.test', 4, 'alpha')];
+    await tester.pumpWidget(MaterialApp(
+      theme: AppDesign.theme(Brightness.light),
+      home: Scaffold(
+        body: SizedBox(
+          width: 280,
+          child: HistoryPanel(
+            entries: entries,
+            onSelect: (_) {},
+            onDelete: (_) {},
+            onRename: (_, _) {},
+            onClear: () {},
+            onNew: () {},
+          ),
+        ),
+      ),
+    ));
+    double y(String text) => tester.getTopLeft(find.text(text)).dy;
+    final order = ['SAVED', 'alpha', 'Zulu', 'HISTORY', 'new.test', 'old.test'];
+    for (var i = 1; i < order.length; i++) {
+      expect(y(order[i - 1]), lessThan(y(order[i])), reason: '${order[i - 1]} above ${order[i]}');
+    }
   });
 
   test('buildUri appends params and defaults scheme', () {

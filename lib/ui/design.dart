@@ -173,6 +173,7 @@ abstract final class AppIcons {
   static const close = CupertinoIcons.xmark;
   static const clear = CupertinoIcons.xmark_circle_fill;
   static const delete = CupertinoIcons.trash;
+  static const rename = CupertinoIcons.pencil;
   static const search = CupertinoIcons.search;
   static const history = CupertinoIcons.clock;
   static const sidebar = CupertinoIcons.sidebar_left;

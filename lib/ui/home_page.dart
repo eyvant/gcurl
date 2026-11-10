@@ -102,9 +102,7 @@ class _HomePageState extends State<HomePage> {
           elapsedMs: result.elapsed.inMilliseconds,
         ),
       );
-      if (_history.length > HistoryStore.maxEntries) {
-        _history = _history.sublist(0, HistoryStore.maxEntries);
-      }
+      _history = HistoryStore.trim(_history);
     });
     _store.save(_history);
   }
@@ -201,8 +199,13 @@ class _HomePageState extends State<HomePage> {
               setState(() => _history.remove(e));
               _store.save(_history);
             },
+            onRename: (e, name) {
+              setState(() => e.name = name);
+              _store.save(_history);
+            },
             onClear: () {
-              setState(() => _history.clear());
+              // Named entries are the user's saved requests; clearing keeps them.
+              setState(() => _history.removeWhere((e) => !e.isNamed));
               _store.save(_history);
             },
           );

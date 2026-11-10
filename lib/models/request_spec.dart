@@ -258,6 +258,7 @@ class HistoryEntry {
     required this.time,
     this.statusCode,
     this.elapsedMs,
+    this.name = '',
   });
 
   final RequestSpec spec;
@@ -265,11 +266,17 @@ class HistoryEntry {
   final int? statusCode;
   final int? elapsedMs;
 
+  /// Optional user-given label; empty when unnamed.
+  String name;
+
+  bool get isNamed => name.isNotEmpty;
+
   Map<String, dynamic> toJson() => {
         'spec': spec.toJson(),
         'time': time.toIso8601String(),
         'status': statusCode,
         'ms': elapsedMs,
+        if (isNamed) 'name': name,
       };
 
   factory HistoryEntry.fromJson(Map<String, dynamic> j) => HistoryEntry(
@@ -277,5 +284,6 @@ class HistoryEntry {
         time: DateTime.tryParse(j['time'] as String? ?? '') ?? DateTime.now(),
         statusCode: j['status'] as int?,
         elapsedMs: j['ms'] as int?,
+        name: j['name'] as String? ?? '',
       );
 }

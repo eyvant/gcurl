@@ -12,6 +12,7 @@ class HistoryPanel extends StatefulWidget {
     required this.entries,
     required this.onSelect,
     required this.onDelete,
+    required this.onRename,
     required this.onClear,
     required this.onNew,
   });
@@ -19,6 +20,9 @@ class HistoryPanel extends StatefulWidget {
   final List<HistoryEntry> entries;
   final ValueChanged<HistoryEntry> onSelect;
   final ValueChanged<HistoryEntry> onDelete;
+
+  /// Called with the new name; an empty name removes it.
+  final void Function(HistoryEntry entry, String name) onRename;
   final VoidCallback onClear;
   final VoidCallback onNew;
 
@@ -37,9 +41,26 @@ class _HistoryPanelState extends State<HistoryPanel> {
     final list = widget.entries
         .where((e) =>
             q.isEmpty ||
+            e.name.toLowerCase().contains(q) ||
             e.spec.url.toLowerCase().contains(q) ||
             e.spec.method.toLowerCase().contains(q))
         .toList();
+    // Named entries are pinned in their own section, in name order so each
+    // keeps a stable position; the rest stay most-recent-first.
+    final saved = list.where((e) => e.isNamed).toList()
+      ..sort((a, b) {
+        final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return byName != 0 ? byName : b.time.compareTo(a.time);
+      });
+    final recent = list.where((e) => !e.isNamed).toList();
+
+    Widget row(HistoryEntry e) => _HistoryRow(
+          key: ObjectKey(e),
+          entry: e,
+          onTap: () => widget.onSelect(e),
+          onDelete: () => widget.onDelete(e),
+          onRename: () => _rename(e),
+        );
 
     return ColoredBox(
       color: p.sidebar,
@@ -58,20 +79,7 @@ class _HistoryPanelState extends State<HistoryPanel> {
               label: const Text('New request'),
             ),
           ),
-          const SizedBox(height: 18),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 8, 6),
-            child: Row(
-              children: [
-                const Expanded(child: AppFieldLabel('History')),
-                IconButton(
-                  tooltip: 'Clear history',
-                  icon: const Icon(AppIcons.delete, size: 16),
-                  onPressed: widget.entries.isEmpty ? null : _confirmClear,
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: TextField(
@@ -83,27 +91,36 @@ class _HistoryPanelState extends State<HistoryPanel> {
               onChanged: (v) => setState(() => _filter = v),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Expanded(
-            child: list.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(18),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+              children: [
+                if (saved.isNotEmpty) ...[
+                  const _SectionHeader(label: 'Saved'),
+                  for (final e in saved) row(e),
+                ],
+                _SectionHeader(
+                  label: 'History',
+                  action: IconButton(
+                    tooltip: 'Clear history',
+                    icon: const Icon(AppIcons.delete, size: 16),
+                    onPressed: widget.entries.any((e) => !e.isNamed) ? _confirmClear : null,
+                  ),
+                ),
+                if (recent.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
                     child: Text(
-                      widget.entries.isEmpty
-                          ? 'Requests you send appear here.'
-                          : 'No requests match.',
+                      list.isEmpty && widget.entries.isNotEmpty
+                          ? 'No requests match.'
+                          : 'Requests you send appear here.',
                       style: t.bodySmall,
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                    itemCount: list.length,
-                    itemBuilder: (context, i) => _HistoryRow(
-                      entry: list[i],
-                      onTap: () => widget.onSelect(list[i]),
-                      onDelete: () => widget.onDelete(list[i]),
-                    ),
                   ),
+                for (final e in recent) row(e),
+              ],
+            ),
           ),
           const _VersionFooter(),
         ],
@@ -111,12 +128,21 @@ class _HistoryPanelState extends State<HistoryPanel> {
     );
   }
 
+  Future<void> _rename(HistoryEntry entry) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => _RenameDialog(initial: entry.name),
+    );
+    if (name != null && name != entry.name) widget.onRename(entry, name);
+  }
+
   Future<void> _confirmClear() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Clear history?'),
-        content: const Text('All saved requests will be removed. This cannot be undone.'),
+        content: const Text(
+            'Unnamed requests will be removed. This cannot be undone. Saved requests are kept.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           TextButton(
@@ -128,6 +154,29 @@ class _HistoryPanelState extends State<HistoryPanel> {
       ),
     );
     if (ok == true) widget.onClear();
+  }
+}
+
+/// Label above a group of rows, with an optional trailing action.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.label, this.action});
+  final String label;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: SizedBox(
+        height: 40,
+        child: Row(
+          children: [
+            Expanded(child: AppFieldLabel(label)),
+            ?action,
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -168,11 +217,61 @@ class _VersionFooter extends StatelessWidget {
   }
 }
 
+/// Asks for a history entry's name; pops the trimmed text (empty = no name).
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final _ctl = TextEditingController(text: widget.initial)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: widget.initial.length);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _ctl.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Name request'),
+      content: SizedBox(
+        width: 320,
+        child: TextField(
+          controller: _ctl,
+          autofocus: true,
+          maxLength: 60,
+          decoration: const InputDecoration(hintText: 'Name (leave empty to remove)'),
+          onSubmitted: (_) => _submit(),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: _submit, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
 class _HistoryRow extends StatefulWidget {
-  const _HistoryRow({required this.entry, required this.onTap, required this.onDelete});
+  const _HistoryRow({
+    super.key,
+    required this.entry,
+    required this.onTap,
+    required this.onDelete,
+    required this.onRename,
+  });
   final HistoryEntry entry;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final VoidCallback onRename;
 
   @override
   State<_HistoryRow> createState() => _HistoryRowState();
@@ -192,6 +291,9 @@ class _HistoryRowState extends State<_HistoryRow> {
       onExit: (_) => setState(() => _hover = false),
       child: InkWell(
         onTap: widget.onTap,
+        // Touch has no hover, so long-press (and right-click) also rename.
+        onLongPress: widget.onRename,
+        onSecondaryTap: widget.onRename,
         borderRadius: BorderRadius.circular(AppDesign.radiusControl),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
@@ -209,11 +311,11 @@ class _HistoryRowState extends State<_HistoryRow> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(uri.$1,
+                    Text(e.isNamed ? e.name : uri.$1,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.bodySmall?.copyWith(color: p.label, fontWeight: FontWeight.w600)),
-                    Text(uri.$2,
+                    Text(e.isNamed ? '${uri.$1}${uri.$2}' : uri.$2,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.bodySmall),
@@ -221,15 +323,22 @@ class _HistoryRowState extends State<_HistoryRow> {
                 ),
               ),
               const SizedBox(width: 6),
-              if (_hover)
+              if (_hover) ...[
+                IconButton(
+                  tooltip: e.isNamed ? 'Rename' : 'Add name',
+                  icon: const Icon(AppIcons.rename, size: 14),
+                  onPressed: widget.onRename,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                ),
                 IconButton(
                   tooltip: 'Remove',
                   icon: const Icon(AppIcons.close, size: 14),
                   onPressed: widget.onDelete,
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   padding: EdgeInsets.zero,
-                )
-              else
+                ),
+              ] else
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [

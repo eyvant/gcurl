@@ -22,9 +22,20 @@ class HistoryStore {
     }
   }
 
+  /// Caps the list at [maxEntries], dropping the oldest unnamed entries first
+  /// so that entries the user bothered to name are the last to go.
+  static List<HistoryEntry> trim(List<HistoryEntry> entries) {
+    if (entries.length <= maxEntries) return entries;
+    final out = [...entries];
+    for (var i = out.length - 1; i >= 0 && out.length > maxEntries; i--) {
+      if (!out[i].isNamed) out.removeAt(i);
+    }
+    return out.length > maxEntries ? out.sublist(0, maxEntries) : out;
+  }
+
   Future<void> save(List<HistoryEntry> entries) async {
     final prefs = await SharedPreferences.getInstance();
-    final trimmed = entries.take(maxEntries).map((e) => e.toJson()).toList();
+    final trimmed = trim(entries).map((e) => e.toJson()).toList();
     await prefs.setString(_key, jsonEncode(trimmed));
   }
 }
