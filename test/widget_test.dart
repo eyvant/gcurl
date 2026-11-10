@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gcurl/core/build_info.dart';
 import 'package:gcurl/core/curl_command.dart';
 import 'package:gcurl/core/history_store.dart';
 import 'package:gcurl/models/request_spec.dart';
@@ -199,6 +200,15 @@ void main() {
     for (var i = 1; i < order.length; i++) {
       expect(y(order[i - 1]), lessThan(y(order[i])), reason: '${order[i - 1]} above ${order[i]}');
     }
+  });
+
+  test('BuildInfo shortens the commit and keeps the dirty marker', () {
+    BuildInfo info(String commit) => BuildInfo(version: '0.1.4', buildNumber: '', commit: commit);
+    const sha = '1d9448a0123456789abcdef0123456789abcdef0';
+    expect(info(sha).label, 'v0.1.4 · 1d9448a');
+    expect(info('$sha-dirty').label, 'v0.1.4 · 1d9448a-dirty');
+    expect(info('$sha-dirty').full, 'gcurl 0.1.4 ($sha-dirty)');
+    expect(info('').label, 'v0.1.4 · local');
   });
 
   test('buildUri appends params and defaults scheme', () {

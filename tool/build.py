@@ -4,7 +4,8 @@
 The version comes from pubspec.yaml. The current git commit is passed the same
 way CI does (--dart-define=GIT_COMMIT=<sha>), so the app's sidebar footer shows
 it. Files are named gcurl-<version>-<hash>-<platform>, with -dirty added to the
-hash when the working tree has uncommitted changes.
+hash, in the file names and in the app, when the working tree has uncommitted
+changes.
 
 Usage: python tool/build.py [all|android|windows]
 """
@@ -61,6 +62,10 @@ def build_android(prefix: str, commit_define: str) -> list[Path]:
 
 
 def build_windows(prefix: str, commit_define: str) -> list[Path]:
+    # Flutter reuses this bundle across incremental builds without redoing the
+    # icon-font subset, so an icon first used since the last build would be
+    # missing from the package. Removing it forces the bundle to be rebuilt.
+    shutil.rmtree(ROOT / "build/flutter_assets", ignore_errors=True)
     flutter("build", "windows", "--release", commit_define)
     archive = shutil.make_archive(
         str(DIST / f"{prefix}-windows-x64"),
@@ -81,6 +86,8 @@ def main() -> None:
     if git("status", "--porcelain"):
         warn("Uncommitted changes: the build will not match the commit it reports.")
         build_hash += "-dirty"
+        # The app shows this marker too (BuildInfo.shortCommit keeps it).
+        commit += "-dirty"
 
     prefix = f"gcurl-{read_version()}-{build_hash}"
     commit_define = f"--dart-define=GIT_COMMIT={commit}"
