@@ -28,7 +28,10 @@ controls redirects and TLS checks itself.
 `tool/build.py` (Python 3.9+, no dependencies) builds Android APKs and a Windows
 zip into `dist/`, named `gcurl-<version>-<hash>-…`. The version comes from
 `pubspec.yaml`, and the app's sidebar footer shows the same commit (`-dirty` in
-a file name means the tree had uncommitted changes).
+a file name means the tree had uncommitted changes). Windows also gets a
+`…-windows-x64-setup.exe` installer, built from `windows/installer.iss` with
+[Inno Setup 6](https://jrsoftware.org/isinfo.php); the script installs that
+with winget when it is missing, and builds only the zip if that fails.
 
 ```bash
 python tool/build.py           # both platforms
