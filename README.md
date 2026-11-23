@@ -83,7 +83,7 @@ git push origin v1.0.0
 
 The tag must match the pubspec version or the run fails. It analyzes and
 tests, then builds Android (signed
-APKs + AAB), Windows (x64, VC++ runtime bundled) and Linux (x64) and uploads
+APKs + AAB), Windows (x64 zip and installer, VC++ runtime bundled) and Linux (x64) and uploads
 them as workflow artifacts. When all three succeed, a GitHub Release named
 after the tag is published with versioned files (`gcurl-<version>-…`),
 `SHA256SUMS` and install notes. macOS, iOS and Web are not built in CI: Apple

@@ -131,6 +131,24 @@ jobs:
           name: gcurl-windows-x64
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
+      # Same script as the local build (tool/build.py). Inno Setup is not on
+      # every runner image, so it is installed when missing.
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
+          & $iscc /Qp "/DAppVersion=$version" "/DSourceDir=$PWD\build\windows\x64\runner\Release" "/DOutputDir=$PWD\dist" /DOutputName=gcurl-windows-x64-setup windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gcurl-windows-x64-setup
+          path: dist/gcurl-windows-x64-setup.exe
+          if-no-files-found: error
 
   linux:
     name: Linux
@@ -178,6 +196,7 @@ jobs:
             cp "artifacts/gcurl-android/flutter-apk/app-$abi-release.apk" "release/gcurl-$version-android-$abi.apk"
           done
           (cd artifacts/gcurl-windows-x64 && zip -qr "../../release/gcurl-$version-windows-x64.zip" .)
+          cp artifacts/gcurl-windows-x64-setup/gcurl-windows-x64-setup.exe "release/gcurl-$version-windows-x64-setup.exe"
           cp artifacts/gcurl-linux-x64/gcurl-linux-x64.tar.gz "release/gcurl-$version-linux-x64.tar.gz"
           (cd release && sha256sum * > SHA256SUMS)
           ls -l release
@@ -191,13 +210,14 @@ jobs:
 
           | Platform | File |
           |---|---|
-          | Windows 10/11 (x64) | \`gcurl-$version-windows-x64.zip\` |
+          | Windows 10/11 (x64), installer | \`gcurl-$version-windows-x64-setup.exe\` |
+          | Windows 10/11 (x64), portable | \`gcurl-$version-windows-x64.zip\` |
           | Android, most phones | \`gcurl-$version-android-arm64-v8a.apk\` |
           | Android, older 32-bit phones | \`gcurl-$version-android-armeabi-v7a.apk\` |
           | Android, x86_64 / emulators | \`gcurl-$version-android-x86_64.apk\` |
           | Linux (x64) | \`gcurl-$version-linux-x64.tar.gz\` |
 
-          **Windows:** unzip anywhere and run \`gcurl.exe\`. The app is not code-signed yet, so SmartScreen may warn on first start: choose *More info → Run anyway*.
+          **Windows:** run the installer, or unzip the portable package anywhere and run \`gcurl.exe\`. The app is not code-signed yet, so SmartScreen may warn on first start: choose *More info → Run anyway*.
 
           **Android:** allow installing from your browser or file manager when asked. APKs are signed with the gcurl release key; certificate SHA-256: \`${CERT:-see README}\`.
 
