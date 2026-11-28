@@ -113,6 +113,7 @@ jobs:
             build/app/outputs/flutter-apk/*.apk
             build/app/outputs/bundle/release/*.aab
           if-no-files-found: error
+          retention-days: 1
 
   windows:
     name: Windows
@@ -131,6 +132,7 @@ jobs:
           name: gcurl-windows-x64
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
+          retention-days: 1
       # Same script as the local build (tool/build.py). Inno Setup is not on
       # every runner image, so it is installed when missing.
       - name: Build installer
@@ -149,6 +151,7 @@ jobs:
           name: gcurl-windows-x64-setup
           path: dist/gcurl-windows-x64-setup.exe
           if-no-files-found: error
+          retention-days: 1
 
   linux:
     name: Linux
@@ -175,6 +178,7 @@ jobs:
           name: gcurl-linux-x64
           path: dist/gcurl-linux-x64.tar.gz
           if-no-files-found: error
+          retention-days: 1
 
   release:
     name: GitHub Release
