@@ -10,9 +10,54 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // gcurl/window: the title bar gcurl draws (window_chrome.dart).
+  FlMethodChannel* window_channel;
+  // The window has client-side decorations without a visible header bar: gcurl draws the
+  // title bar and its buttons.
+  gboolean custom_frame;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static gchar* gtk_setting(const gchar* name, const gchar* fallback) {
+  gchar* value = nullptr;
+  GtkSettings* settings = gtk_settings_get_default();
+  if (settings != nullptr &&
+      g_object_class_find_property(G_OBJECT_GET_CLASS(settings), name) != nullptr) {
+    g_object_get(settings, name, &value, nullptr);
+  }
+  return value != nullptr ? value : g_strdup(fallback);
+}
+
+// "info": whether gcurl draws the title bar, the desktop's button layout and what clicks on
+// an empty title bar do.
+static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
+                           gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(fl_method_call_get_name(call), "info") == 0) {
+    g_autoptr(FlValue) info = fl_value_new_map();
+    fl_value_set_string_take(info, "customFrame", fl_value_new_bool(self->custom_frame));
+    const struct {
+      const gchar* key;
+      const gchar* setting;
+      const gchar* fallback;
+    } strings[] = {
+        {"layout", "gtk-decoration-layout", "appmenu:close"},
+        {"doubleClick", "gtk-titlebar-double-click", "toggle-maximize"},
+        {"middleClick", "gtk-titlebar-middle-click", "none"},
+        {"rightClick", "gtk-titlebar-right-click", "menu"},
+    };
+    for (const auto& s : strings) {
+      g_autofree gchar* value = gtk_setting(s.setting, s.fallback);
+      fl_value_set_string_take(info, s.key, fl_value_new_string(value));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(info));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -43,11 +88,14 @@ static void my_application_activate(GApplication* application) {
   }
 #endif
   if (use_header_bar) {
+    // gcurl draws the title bar (window_chrome.dart): the header bar is set, so the window
+    // keeps client-side decorations (shadow, resize edges, rounded corners), but not shown.
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-    gtk_widget_show(GTK_WIDGET(header_bar));
     gtk_header_bar_set_title(header_bar, "gcurl");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+    gtk_widget_hide(GTK_WIDGET(header_bar));
+    self->custom_frame = TRUE;
   } else {
     gtk_window_set_title(window, "gcurl");
   }
@@ -74,6 +122,13 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "gcurl/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel, window_call_cb, self,
+                                            nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -121,6 +176,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

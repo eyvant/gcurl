@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../core/curl_command.dart';
 import '../core/history_store.dart';
 import '../core/transport.dart';
+import '../desktop/window_chrome.dart';
 import '../models/request_spec.dart';
 import 'design.dart';
 import 'history_panel.dart';
@@ -225,6 +226,7 @@ class _HomePageState extends State<HomePage> {
       final main = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (WindowChrome.active) _titleBar(context, wide, gutter),
           _header(context, wide, gutter),
           if (_compact)
             Padding(
@@ -330,25 +332,61 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _sidebarButton(bool wide) => IconButton(
+        tooltip: wide ? (_sidebar ? 'Hide sidebar' : 'Show sidebar') : 'History',
+        icon: const Icon(AppIcons.sidebar),
+        onPressed: () =>
+            wide ? setState(() => _sidebar = !_sidebar) : _scaffoldKey.currentState?.openDrawer(),
+      );
+
+  List<Widget> _actions() => [
+        IconButton(
+          tooltip: 'Import curl command',
+          icon: const Icon(AppIcons.import),
+          onPressed: _importDialog,
+        ),
+        IconButton(
+          tooltip: 'Copy as curl',
+          icon: const Icon(AppIcons.terminal),
+          onPressed: _copyCurl,
+        ),
+        IconButton(
+          tooltip: widget.isDark ? 'Light appearance' : 'Dark appearance',
+          icon: Icon(widget.isDark ? AppIcons.sun : AppIcons.moon),
+          onPressed: widget.onToggleTheme,
+        ),
+      ];
+
+  /// Desktops where gcurl draws the title bar (window_chrome.dart): the sidebar and action
+  /// buttons move up into it, clear of the caption buttons; its empty room moves the window.
+  Widget _titleBar(BuildContext context, bool wide, double gutter) {
+    return SizedBox(
+      height: WindowChrome.height,
+      child: Stack(
+        children: [
+          const Positioned.fill(child: WindowDragArea()),
+          Row(
+            children: [
+              // With the sidebar open, buttons in the window's top left corner are over it.
+              if (!(wide && _sidebar)) const WindowInset.leading(),
+              SizedBox(width: wide ? gutter - 8 : 8),
+              _sidebarButton(wide),
+              const Spacer(),
+              ..._actions(),
+              const SizedBox(width: 4),
+              const WindowInset.trailing(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _header(BuildContext context, bool wide, double gutter) {
     final narrow = MediaQuery.sizeOf(context).width < 600;
-    final actions = [
-      IconButton(
-        tooltip: 'Import curl command',
-        icon: const Icon(AppIcons.import),
-        onPressed: _importDialog,
-      ),
-      IconButton(
-        tooltip: 'Copy as curl',
-        icon: const Icon(AppIcons.terminal),
-        onPressed: _copyCurl,
-      ),
-      IconButton(
-        tooltip: widget.isDark ? 'Light appearance' : 'Dark appearance',
-        icon: Icon(widget.isDark ? AppIcons.sun : AppIcons.moon),
-        onPressed: widget.onToggleTheme,
-      ),
-    ];
+    // In the title bar instead, where gcurl draws one.
+    final chrome = WindowChrome.active;
+    final actions = _actions();
 
     final sendButton = narrow
         ? IconButton.filled(
@@ -377,21 +415,18 @@ class _HomePageState extends State<HomePage> {
           );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(wide ? gutter - 8 : 8, 14, gutter, 14),
+      padding: chrome
+          ? EdgeInsets.fromLTRB(gutter, 2, gutter, 14)
+          : EdgeInsets.fromLTRB(wide ? gutter - 8 : 8, 14, gutter, 14),
       child: Row(
         children: [
-          IconButton(
-            tooltip: wide ? (_sidebar ? 'Hide sidebar' : 'Show sidebar') : 'History',
-            icon: const Icon(AppIcons.sidebar),
-            onPressed: () => wide
-                ? setState(() => _sidebar = !_sidebar)
-                : _scaffoldKey.currentState?.openDrawer(),
-          ),
-          const SizedBox(width: 4),
+          if (!chrome) ...[_sidebarButton(wide), const SizedBox(width: 4)],
           Expanded(child: _urlField(context)),
           const SizedBox(width: 10),
           sendButton,
-          if (!narrow) ...[const SizedBox(width: 6), ...actions] else
+          if (chrome)
+            const SizedBox.shrink()
+          else if (!narrow) ...[const SizedBox(width: 6), ...actions] else
             PopupMenuButton<int>(
               tooltip: 'More',
               onSelected: (i) => [_importDialog, _copyCurl, widget.onToggleTheme][i](),

@@ -3,6 +3,7 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
@@ -21,8 +22,25 @@ class FlutterWindow : public Win32Window {
   void OnDestroy() override;
   LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
                          LPARAM const lparam) noexcept override;
+  void OnMaximizeButton(int state) override;
 
  private:
+  // gcurl/window: the title bar gcurl draws (window_chrome.dart).
+  void HandleWindowCall(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_channel_;
+
+  static constexpr UINT_PTR kUncloakTimer = 1;
+
+  // Hides the window from the screen (DWM cloak) while it keeps its size and
+  // state, so Flutter still lays out and draws at the real size.
+  void SetCloaked(bool cloaked);
+
+  bool cloaked_ = false;
+
   // The project to run.
   flutter::DartProject project_;
 

@@ -7,6 +7,8 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'window_chrome.dart';
+
 const _kLeft = 'window.left';
 const _kTop = 'window.top';
 const _kWidth = 'window.width';
@@ -26,6 +28,7 @@ Future<void> setupWindow() async {
   if (!_isDesktop) return;
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
+  await WindowChrome.init();
 
   // A hot restart keeps the native window: don't re-apply startup bounds.
   if (await windowManager.isVisible()) {
@@ -38,19 +41,25 @@ Future<void> setupWindow() async {
   final maximized = prefs.getBool(_kMaximized) ?? false;
   final bounds = await _usable(saved) ? saved! : await _firstLaunchBounds();
 
+  // gcurl draws the title bar (window_chrome.dart). The runners drop the caption on Windows
+  // and the header bar on Linux; window_manager's styles would undo that, so only macOS takes
+  // one (a transparent, full-size title bar keeping the traffic lights).
+  final mac = WindowChrome.style == WindowChromeStyle.mac;
   await windowManager.waitUntilReadyToShow(
-    const WindowOptions(
+    WindowOptions(
       title: 'gcurl',
       minimumSize: _minimumSize,
-      titleBarStyle: TitleBarStyle.normal,
+      titleBarStyle: mac ? TitleBarStyle.hidden : null,
+      windowButtonVisibility: mac ? true : null,
     ),
-    () async {
-      await windowManager.setBounds(bounds);
-      if (maximized) await windowManager.maximize();
-      await windowManager.show();
-      await windowManager.focus();
-    },
   );
+  // Awaited here (not in the waitUntilReadyToShow callback, which nobody awaits) so the
+  // window has its final size before runApp. On Windows the runner keeps it cloaked until
+  // the first frame is drawn.
+  await windowManager.setBounds(bounds);
+  if (maximized) await windowManager.maximize();
+  await windowManager.show();
+  await windowManager.focus();
   _WindowMemory.instance.attach();
 }
 

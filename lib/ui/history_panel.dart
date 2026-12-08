@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/build_info.dart';
+import '../desktop/window_chrome.dart';
 import '../models/request_spec.dart';
 import 'design.dart';
 
@@ -67,9 +68,27 @@ class _HistoryPanelState extends State<HistoryPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 18, 18, 16),
-            child: AppBrandTitle(),
+          // Where gcurl draws the title bar (window_chrome.dart), the sidebar's top moves the
+          // window; buttons in the window's top left corner (macOS) get a row of their own.
+          if (WindowChrome.startsWithButtons) const WindowTitleBar(),
+          Stack(
+            children: [
+              const Positioned.fill(child: WindowDragArea()),
+              ListenableBuilder(
+                listenable: WindowChrome.fullScreen,
+                builder: (context, _) => IgnorePointer(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      18,
+                      WindowChrome.startsWithButtons && !WindowChrome.fullScreen.value ? 4 : 18,
+                      18,
+                      16,
+                    ),
+                    child: const AppBrandTitle(),
+                  ),
+                ),
+              ),
+            ],
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),

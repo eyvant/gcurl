@@ -52,10 +52,36 @@ class Win32Window {
   // If true, closing this window will quit the application.
   void SetQuitOnClose(bool quit_on_close);
 
-  // Return a RECT representing the bounds of the current client area.
+  // Return a RECT representing the bounds of the current client area: where the
+  // hosted content goes (below the drawn top border on Windows 10).
   RECT GetClientArea();
 
+  // gcurl draws its own title bar (window_chrome.dart). The window keeps its
+  // frame on the left, right and bottom (resizing, the shadow, the Windows 11
+  // border and corners); the caption is gone and the top edge resizes from
+  // inside the client area.
+
+  // Where the maximize button is, in the hosted content's physical pixels;
+  // empty for none. On Windows 11 it is the system's maximize button there
+  // (HTMAXBUTTON), so hovering it offers Snap layouts.
+  void SetMaximizeButton(const RECT& rect);
+
+  // The window menu (restore, move, size, minimize, maximize, close) at a
+  // screen point, as a right click on a caption shows it.
+  void ShowSystemMenu(POINT screen);
+
+  // Dark or light DWM frame (border, shadow tint) to match gcurl's appearance
+  // rather than the system's.
+  void SetDarkFrame(bool dark);
+
+  // Windows 11 (build 22000) or later: Snap layouts, a border DWM draws.
+  static bool IsWindows11();
+
  protected:
+  // The maximize button's look while the system tracks it (Windows 11): 0
+  // normal, 1 hovered, 2 pressed.
+  virtual void OnMaximizeButton(int state) {}
+
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
   // inheriting classes can handle.
@@ -89,6 +115,36 @@ class Win32Window {
 
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
+
+  // The resize band: frame thickness plus padding at the window's DPI.
+  int ResizeBorder() const;
+
+  // Rows at the top of the client area left to DWM to draw the frame's top
+  // edge (Windows 10, not maximized): 1, else 0.
+  int TopBorder() const;
+
+  // Extends the DWM frame under the client area's top edge (Windows 10).
+  void UpdateFrame();
+
+  // HTTOP and its corners in the top resize band, HTMAXBUTTON on the maximize
+  // button (Windows 11), else HTCLIENT.
+  LRESULT HitTest(POINT screen) const;
+
+  void SetMaximizeState(int state);
+
+  // The hosted content lets the hits above through to this window.
+  static LRESULT CALLBACK ContentProc(HWND window, UINT message, WPARAM wparam,
+                                      LPARAM lparam, UINT_PTR id,
+                                      DWORD_PTR data) noexcept;
+
+  // In the hosted content's coordinates.
+  RECT maximize_button_{};
+  int maximize_state_ = 0;
+  bool maximize_pressed_ = false;
+  bool tracking_nonclient_ = false;
+
+  // -1: follow the system theme.
+  int dark_frame_ = -1;
 
   bool quit_on_close_ = false;
 

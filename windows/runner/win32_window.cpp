@@ -1,7 +1,10 @@
 #include "win32_window.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <shellapi.h>
+#include <windowsx.h>
 
 #include "resource.h"
 
@@ -51,6 +54,38 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
     enable_non_client_dpi_scaling(hwnd);
   }
   FreeLibrary(user32_module);
+}
+
+// An auto-hiding taskbar shows only when the mouse reaches the screen edge it
+// hides on; a maximized window covering that edge entirely is taken for a full
+// screen one and keeps it hidden. Leave it 2 pixels, as Chromium and Windows
+// Terminal do.
+void LeaveAutoHideTaskbarEdge(HWND window, RECT& client) {
+  APPBARDATA state{sizeof(state)};
+  if ((SHAppBarMessage(ABM_GETSTATE, &state) & ABS_AUTOHIDE) == 0) {
+    return;
+  }
+  MONITORINFO monitor{sizeof(monitor)};
+  if (!GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                      &monitor)) {
+    return;
+  }
+  auto hides_on = [&](UINT edge) {
+    APPBARDATA bar{sizeof(bar)};
+    bar.uEdge = edge;
+    bar.rc = monitor.rcMonitor;
+    return SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &bar) != 0;
+  };
+  constexpr int kGap = 2;
+  if (hides_on(ABE_BOTTOM)) {
+    client.bottom -= kGap;
+  } else if (hides_on(ABE_TOP)) {
+    client.top += kGap;
+  } else if (hides_on(ABE_LEFT)) {
+    client.left += kGap;
+  } else if (hides_on(ABE_RIGHT)) {
+    client.right -= kGap;
+  }
 }
 
 // Icons currently assigned to the window (owned; destroyed when replaced).
@@ -175,6 +210,11 @@ bool Win32Window::Create(const std::wstring& title,
 
   UpdateTheme(window);
   UpdateWindowIcons(window, GetDpiForWindow(window));
+  // Recompute the frame now that WM_NCCALCSIZE is ours.
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
+  UpdateFrame();
 
   return OnCreate();
 }
@@ -229,14 +269,121 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
+      UpdateFrame();
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
         // Size and position the child window.
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, TRUE);
       }
+      if (TopBorder() > 0) {
+        RECT top;
+        GetClientRect(hwnd, &top);
+        top.bottom = top.top + TopBorder();
+        InvalidateRect(hwnd, &top, FALSE);
+      }
       return 0;
     }
+
+    case WM_NCCALCSIZE: {
+      if (!wparam) {
+        break;
+      }
+      // The system frame on three sides; none at the top, where gcurl's title
+      // bar starts at the window's edge.
+      auto params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+      const LONG top = params->rgrc[0].top;
+      LRESULT result = DefWindowProc(hwnd, message, wparam, lparam);
+      if (result != 0) {
+        return result;
+      }
+      params->rgrc[0].top = top;
+      if (IsZoomed(hwnd)) {
+        // A maximized window reaches past the screen by its frame on every
+        // side: keep the title bar on screen.
+        params->rgrc[0].top += ResizeBorder();
+        LeaveAutoHideTaskbarEdge(hwnd, params->rgrc[0]);
+      }
+      return 0;
+    }
+
+    case WM_NCHITTEST: {
+      // The left, right and bottom edges are the system's.
+      LRESULT hit = DefWindowProc(hwnd, message, wparam, lparam);
+      if (hit != HTCLIENT) {
+        return hit;
+      }
+      return HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+    }
+
+    case WM_PAINT: {
+      // Windows 10: the client area's top row stays transparent black, where
+      // DWM draws the frame's top edge (in the accent color when Windows
+      // shows it on title bars).
+      if (TopBorder() == 0) {
+        break;
+      }
+      PAINTSTRUCT paint;
+      HDC dc = BeginPaint(hwnd, &paint);
+      RECT top;
+      GetClientRect(hwnd, &top);
+      top.bottom = top.top + TopBorder();
+      FillRect(dc, &top, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+      EndPaint(hwnd, &paint);
+      return 0;
+    }
+
+    // The maximize button on Windows 11 (HitTest): the system tracks it, the
+    // hosted content draws it from OnMaximizeButton.
+    case WM_NCMOUSEMOVE:
+      if (wparam == HTMAXBUTTON) {
+        if (!tracking_nonclient_) {
+          TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE | TME_NONCLIENT,
+                                hwnd, 0};
+          tracking_nonclient_ = TrackMouseEvent(&track) != FALSE;
+        }
+        SetMaximizeState(maximize_pressed_ ? 2 : 1);
+      } else {
+        maximize_pressed_ = false;
+        SetMaximizeState(0);
+      }
+      break;
+
+    case WM_NCMOUSELEAVE:
+      tracking_nonclient_ = false;
+      maximize_pressed_ = false;
+      SetMaximizeState(0);
+      break;
+
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+      if (wparam == HTMAXBUTTON) {
+        // Not to DefWindowProc: it would track and paint a button of its own.
+        maximize_pressed_ = true;
+        SetMaximizeState(2);
+        return 0;
+      }
+      break;
+
+    case WM_NCLBUTTONUP:
+      if (wparam == HTMAXBUTTON) {
+        const bool clicked = maximize_pressed_;
+        maximize_pressed_ = false;
+        SetMaximizeState(1);
+        if (clicked) {
+          PostMessage(hwnd, WM_SYSCOMMAND,
+                      IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0);
+        }
+        return 0;
+      }
+      break;
+
+    case WM_NCRBUTTONDOWN:
+    case WM_NCRBUTTONUP:
+      if (wparam == HTMAXBUTTON) {
+        return 0;
+      }
+      break;
 
     case WM_ACTIVATE:
       if (child_content_ != nullptr) {
@@ -245,7 +392,9 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
-      UpdateTheme(hwnd);
+      if (dark_frame_ < 0) {
+        UpdateTheme(hwnd);
+      }
       return 0;
   }
 
@@ -272,6 +421,7 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
   SetParent(content, window_handle_);
+  SetWindowSubclass(content, ContentProc, 1, reinterpret_cast<DWORD_PTR>(this));
   RECT frame = GetClientArea();
 
   MoveWindow(content, frame.left, frame.top, frame.right - frame.left,
@@ -283,7 +433,147 @@ void Win32Window::SetChildContent(HWND content) {
 RECT Win32Window::GetClientArea() {
   RECT frame;
   GetClientRect(window_handle_, &frame);
+  frame.top += TopBorder();
   return frame;
+}
+
+// static
+bool Win32Window::IsWindows11() {
+  static const bool result = [] {
+    // GetVersionEx answers by the manifest; RtlGetVersion tells the truth.
+    using RtlGetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    auto get = ntdll ? reinterpret_cast<RtlGetVersion>(
+                           GetProcAddress(ntdll, "RtlGetVersion"))
+                     : nullptr;
+    OSVERSIONINFOW info{sizeof(info)};
+    return get != nullptr && get(&info) == 0 && info.dwMajorVersion >= 10 &&
+           info.dwBuildNumber >= 22000;
+  }();
+  return result;
+}
+
+int Win32Window::ResizeBorder() const {
+  UINT dpi = GetDpiForWindow(window_handle_);
+  return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) +
+         GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+int Win32Window::TopBorder() const {
+  return window_handle_ != nullptr && !IsWindows11() &&
+                 !IsZoomed(window_handle_)
+             ? 1
+             : 0;
+}
+
+void Win32Window::UpdateFrame() {
+  if (window_handle_ == nullptr || IsWindows11()) {
+    return;
+  }
+  // DWM draws a caption's worth of frame under the client area; only the
+  // transparent top row (WM_PAINT) shows it, the hosted content covers the
+  // rest.
+  MARGINS margins{};
+  if (TopBorder() > 0) {
+    RECT frame{};
+    AdjustWindowRectExForDpi(
+        &frame, static_cast<DWORD>(GetWindowLongPtr(window_handle_, GWL_STYLE)),
+        FALSE, 0, GetDpiForWindow(window_handle_));
+    margins.cyTopHeight = -frame.top;
+  }
+  DwmExtendFrameIntoClientArea(window_handle_, &margins);
+}
+
+LRESULT Win32Window::HitTest(POINT screen) const {
+  POINT point = screen;
+  ScreenToClient(window_handle_, &point);
+  RECT client;
+  GetClientRect(window_handle_, &client);
+  if (!IsZoomed(window_handle_)) {
+    const int border = ResizeBorder();
+    if (point.y < client.top + border) {
+      if (point.x < client.left + border * 2) {
+        return HTTOPLEFT;
+      }
+      if (point.x >= client.right - border * 2) {
+        return HTTOPRIGHT;
+      }
+      return HTTOP;
+    }
+  }
+  if (IsWindows11()) {
+    RECT button = maximize_button_;
+    OffsetRect(&button, 0, TopBorder());
+    if (PtInRect(&button, point)) {
+      return HTMAXBUTTON;
+    }
+  }
+  return HTCLIENT;
+}
+
+// static
+LRESULT CALLBACK Win32Window::ContentProc(HWND window, UINT message,
+                                          WPARAM wparam, LPARAM lparam,
+                                          UINT_PTR id,
+                                          DWORD_PTR data) noexcept {
+  if (message == WM_NCHITTEST) {
+    auto that = reinterpret_cast<Win32Window*>(data);
+    if (that->window_handle_ != nullptr &&
+        that->HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}) !=
+            HTCLIENT) {
+      return HTTRANSPARENT;
+    }
+  } else if (message == WM_NCDESTROY) {
+    RemoveWindowSubclass(window, ContentProc, id);
+  }
+  return DefSubclassProc(window, message, wparam, lparam);
+}
+
+void Win32Window::SetMaximizeState(int state) {
+  if (state == maximize_state_) {
+    return;
+  }
+  maximize_state_ = state;
+  OnMaximizeButton(state);
+}
+
+void Win32Window::SetMaximizeButton(const RECT& rect) {
+  maximize_button_ = rect;
+}
+
+void Win32Window::ShowSystemMenu(POINT screen) {
+  HWND hwnd = window_handle_;
+  HMENU menu = GetSystemMenu(hwnd, FALSE);
+  if (menu == nullptr) {
+    return;
+  }
+  // The states the system sets before its own window menu.
+  const bool zoomed = IsZoomed(hwnd);
+  auto enable = [&](UINT command, bool on) {
+    EnableMenuItem(menu, command, MF_BYCOMMAND | (on ? MF_ENABLED : MF_GRAYED));
+  };
+  enable(SC_RESTORE, zoomed);
+  enable(SC_MOVE, !zoomed);
+  enable(SC_SIZE, !zoomed);
+  enable(SC_MINIMIZE, true);
+  enable(SC_MAXIMIZE, !zoomed);
+  enable(SC_CLOSE, true);
+  SetMenuDefaultItem(menu, SC_CLOSE, FALSE);
+  const UINT align =
+      GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+  const int command = TrackPopupMenu(
+      menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | align, screen.x, screen.y, 0,
+      hwnd, nullptr);
+  if (command != 0) {
+    PostMessage(hwnd, WM_SYSCOMMAND, command, 0);
+  }
+}
+
+void Win32Window::SetDarkFrame(bool dark) {
+  dark_frame_ = dark ? 1 : 0;
+  BOOL value = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window_handle_, DWMWA_USE_IMMERSIVE_DARK_MODE, &value,
+                        sizeof(value));
 }
 
 HWND Win32Window::GetHandle() {

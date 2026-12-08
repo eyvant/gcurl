@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'desktop/window_chrome.dart';
 import 'desktop/window_setup.dart';
 import 'ui/design.dart';
 import 'ui/home_page.dart';
@@ -44,6 +45,8 @@ class _GcurlAppState extends State<GcurlApp> {
       themeMode: _mode,
       theme: AppDesign.theme(Brightness.light),
       darkTheme: AppDesign.theme(Brightness.dark),
+      // The caption buttons, over every page and dialog.
+      builder: (context, child) => WindowFrame(child: child!),
       home: Builder(builder: (context) {
         final dark = Theme.of(context).brightness == Brightness.dark;
         return HomePage(isDark: dark, onToggleTheme: () => _toggle(dark));
