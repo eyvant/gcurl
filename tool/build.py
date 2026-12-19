@@ -25,7 +25,8 @@ from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+# Only 64-bit ARM: the 32-bit and x86_64 APKs tripled the build time for few users.
+ANDROID_ABIS = ("arm64-v8a",)
 
 
 def warn(message: str) -> None:
@@ -57,7 +58,10 @@ def read_version() -> str:
 def build_android(prefix: str, commit_define: str) -> list[Path]:
     if not (ROOT / "android" / "key.properties").exists():
         warn("No android/key.properties: APKs will be signed with the debug key.")
-    flutter("build", "apk", "--release", "--split-per-abi", commit_define)
+    flutter(
+        "build", "apk", "--release", "--split-per-abi",
+        "--target-platform", "android-arm64", commit_define,
+    )
     outputs = []
     for abi in ANDROID_ABIS:
         source = ROOT / "build/app/outputs/flutter-apk" / f"app-{abi}-release.apk"

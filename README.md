@@ -25,7 +25,7 @@ controls redirects and TLS checks itself.
 
 ## Local release build
 
-`tool/build.py` (Python 3.9+, no dependencies) builds Android APKs and a Windows
+`tool/build.py` (Python 3.9+, no dependencies) builds the Android APK (arm64-v8a only) and a Windows
 zip into `dist/`, named `gcurl-<version>-<hash>-…`. The version comes from
 `pubspec.yaml`, and the app's sidebar footer shows the same commit (`-dirty` in
 a file name means the tree had uncommitted changes). Windows also gets a
@@ -83,7 +83,7 @@ git push origin v1.0.0
 
 The tag must match the pubspec version or the run fails. It analyzes and
 tests, then builds Android (signed
-APKs + AAB), Windows (x64 zip and installer, VC++ runtime bundled) and Linux (x64) and uploads
+arm64-v8a APK + AAB), Windows (x64 zip and installer, VC++ runtime bundled) and Linux (x64) and uploads
 them as workflow artifacts. When all three succeed, a GitHub Release named
 after the tag is published with versioned files (`gcurl-<version>-…`),
 `SHA256SUMS` and install notes. macOS, iOS and Web are not built in CI: Apple

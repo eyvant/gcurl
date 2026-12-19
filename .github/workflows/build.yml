@@ -88,7 +88,8 @@ jobs:
             printf 'keyPassword=%s\n' "$KEY_PASSWORD"
           } > android/key.properties
           echo "SIGNED_RELEASE=1" >> "$GITHUB_ENV"
-      - run: flutter build apk --release --split-per-abi ${{ env.GIT_COMMIT_DEFINE }}
+      # Only arm64-v8a: the 32-bit and x86_64 APKs tripled the build time for few users.
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm64 ${{ env.GIT_COMMIT_DEFINE }}
       - run: flutter build appbundle --release ${{ env.GIT_COMMIT_DEFINE }}
       - name: Check signing certificate
         if: env.SIGNED_RELEASE == '1'
@@ -196,9 +197,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir -p release
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            cp "artifacts/gcurl-android/flutter-apk/app-$abi-release.apk" "release/gcurl-$version-android-$abi.apk"
-          done
+          cp artifacts/gcurl-android/flutter-apk/app-arm64-v8a-release.apk "release/gcurl-$version-android-arm64-v8a.apk"
           (cd artifacts/gcurl-windows-x64 && zip -qr "../../release/gcurl-$version-windows-x64.zip" .)
           cp artifacts/gcurl-windows-x64-setup/gcurl-windows-x64-setup.exe "release/gcurl-$version-windows-x64-setup.exe"
           cp artifacts/gcurl-linux-x64/gcurl-linux-x64.tar.gz "release/gcurl-$version-linux-x64.tar.gz"
@@ -216,9 +215,7 @@ jobs:
           |---|---|
           | Windows 10/11 (x64), installer | \`gcurl-$version-windows-x64-setup.exe\` |
           | Windows 10/11 (x64), portable | \`gcurl-$version-windows-x64.zip\` |
-          | Android, most phones | \`gcurl-$version-android-arm64-v8a.apk\` |
-          | Android, older 32-bit phones | \`gcurl-$version-android-armeabi-v7a.apk\` |
-          | Android, x86_64 / emulators | \`gcurl-$version-android-x86_64.apk\` |
+          | Android (64-bit ARM) | \`gcurl-$version-android-arm64-v8a.apk\` |
           | Linux (x64) | \`gcurl-$version-linux-x64.tar.gz\` |
 
           **Windows:** run the installer, or unzip the portable package anywhere and run \`gcurl.exe\`. The app is not code-signed yet, so SmartScreen may warn on first start: choose *More info → Run anyway*.

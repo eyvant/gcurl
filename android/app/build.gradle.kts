@@ -34,6 +34,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Compress the native libraries in the APK (extracted at install) instead
+    // of storing them uncompressed and page-aligned: a smaller download.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.eyvant.gcurl"
