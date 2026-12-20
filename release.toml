@@ -3,7 +3,7 @@
 # back to dist/v<version>/. {out} is that place's folder for them.
 product = "gcurl"
 # release-kit's revision that builds this release.
-kit = "0931b9ebddb497a5c10c7875a1b547d635ccc8cd"
+kit = "453d57214ca04a8aa717c9f600ced89a82966e53"
 # The Flutter the places must have (the container image has it; this computer is checked).
 flutter = "3.47.9"
 notes = "release-notes.md"
