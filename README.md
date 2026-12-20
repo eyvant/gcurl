@@ -23,20 +23,37 @@ browser only lets a request through when the server allows cross-origin
 access (CORS), forbids headers such as `Cookie`, `Host` and `User-Agent`, and
 controls redirects and TLS checks itself.
 
-## Local release build
+## Release
 
-`tool/build.py` (Python 3.9+, no dependencies) builds the Android APK (arm64-v8a only) and a Windows
-zip into `dist/`, named `gcurl-<version>-<hash>-…`. The version comes from
-`pubspec.yaml`, and the app's sidebar footer shows the same commit (`-dirty` in
-a file name means the tree had uncommitted changes). Windows also gets a
-`…-windows-x64-setup.exe` installer, built from `windows/installer.iss` with
-[Inno Setup 6](https://jrsoftware.org/isinfo.php); the script installs that
-with winget when it is missing, and builds only the zip if that fails.
+Releases are built with [eyvant/release-kit](https://github.com/eyvant/release-kit), at the
+revision `release.toml` names, on Windows (the computer that holds the Android release key):
 
 ```bash
-python tool/build.py           # both platforms
-python tool/build.py android   # or windows
+python tool/release.py tag       # tests on a checkout of HEAD, then the tag v<version> on GitHub
+python tool/release.py build     # every platform of the tag into dist/v<version>/
+python tool/release.py release   # publish them as the tag's GitHub Release
 ```
+
+Set `version:` in `pubspec.yaml`, commit and push to `main` first. Each platform is checked out
+from GitHub into a new place and built there: Windows (installer and portable zip) in a new
+folder here, Android and Linux in a new container on `eyvant-test` (the tests before a tag
+too). The APK is built with the debug key there and signed again here with the release key.
+`release-notes.md` is the Release's text. A tag is never moved: after a fix, raise the version.
+macOS, iOS and Web are not released: Apple platforms need a paid developer account to be
+installable, and the web build is limited by the browser (see Develop above).
+
+`tool/build.py` (Python 3.11+, no dependencies) is what each place runs; it builds from its
+checkout with the tools on PATH, and works by hand too:
+
+```bash
+python tool/build.py           # here: on Windows the installer, the zip and the APK
+python tool/build.py android   # or windows, linux, test
+```
+
+Files go to `dist/` (or `--out`), named `gcurl-<version>-<hash>-…`; the app's sidebar footer
+shows the same commit (`-dirty` means the tree had uncommitted changes). The Windows
+installer is built from `windows/installer.iss` with
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
 
 ## App icon
 
@@ -58,34 +75,12 @@ Official APKs are signed with the gcurl release key. Verify a download with
 ```
 
 Release builds are signed with the key named in `android/key.properties`
-(gitignored). It holds `storeFile`, `storePassword`, `keyAlias` and
-`keyPassword`, or `storeFile` plus `propertiesFile=<path>` pointing at a file
-outside the repo that holds the other three. Without it, release builds use
-the debug key.
-
-In CI the same values come from repository secrets — `ANDROID_KEYSTORE_BASE64`
-(the `.jks`, base64-encoded), `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD` — and the optional repository variable
-`ANDROID_CERT_SHA256` (lowercase hex, no colons) makes the build fail if the
-APKs end up signed with any other certificate. Tag builds fail outright when
-the secrets are missing, so a Release never ships debug-signed APKs.
+(gitignored, in the checkout `tool/release.py` runs from). It holds `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`, or `storeFile` plus `propertiesFile=<path>` pointing at a file
+outside the repo that holds the other three. Without it, `flutter build`
+uses the debug key and `tool/build.py android` stops (`--debug-signed` to build anyway).
 
 ## CI
 
-`.github/workflows/build.yml` runs only when a version tag is pushed (or by
-hand from the Actions tab). To release, set `version:` in `pubspec.yaml`,
-commit, then tag that version:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-The tag must match the pubspec version or the run fails. It analyzes and
-tests, then builds Android (signed
-arm64-v8a APK + AAB), Windows (x64 zip and installer, VC++ runtime bundled) and Linux (x64) and uploads
-them as workflow artifacts. When all three succeed, a GitHub Release named
-after the tag is published with versioned files (`gcurl-<version>-…`),
-`SHA256SUMS` and install notes. macOS, iOS and Web are not built in CI: Apple
-platforms need a paid developer account to be installable, and the web build
-is limited by the browser (see Develop above).
+`.github/workflows/check.yml` runs `flutter analyze` and `flutter test` on pushes to `main` and
+on pull requests. It builds no packages and publishes nothing.

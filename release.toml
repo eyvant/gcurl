@@ -1,0 +1,41 @@
+# How a gcurl release is built: eyvant/release-kit (tool/release.py runs it) checks the tag out
+# from GitHub into a new place for each platform and runs `run` there; the files it names come
+# back to dist/v<version>/. {out} is that place's folder for them.
+product = "gcurl"
+# release-kit's revision that builds this release.
+kit = "0931b9ebddb497a5c10c7875a1b547d635ccc8cd"
+# The Flutter the places must have (the container image has it; this computer is checked).
+flutter = "3.47.9"
+notes = "release-notes.md"
+
+[[version]]
+file = "pubspec.yaml"
+pattern = '^version:\s*([^+\s]+)\+\d+'
+
+# Before the tag: on a checkout of HEAD, in the Linux container.
+[[test]]
+place = "container"
+run = ["python3", "tool/build.py", "test"]
+
+# Windows needs Visual Studio's build tools and Inno Setup: this computer.
+[platform.windows]
+place = "windows"
+run = ["python", "tool/build.py", "windows", "--prefix", "{prefix}", "--out", "{out}"]
+files = ["{prefix}-windows-x64-setup.exe", "{prefix}-windows-x64.zip"]
+
+[platform.android]
+place = "container"
+run = ["python3", "tool/build.py", "android", "--debug-signed", "--prefix", "{prefix}",
+       "--out", "{out}"]
+files = ["{prefix}-android-arm64-v8a.apk"]
+
+# Signed again here with the release key; an APK signed with another key cannot update the app.
+[platform.android.sign_apk]
+properties = "android/key.properties"
+store_base = "android/app"
+cert_sha256 = "3ec591f7f3183eb69c3bc7bfc775e197b16ce128ca37266774b8cd343a3b23e6"
+
+[platform.linux]
+place = "container"
+run = ["python3", "tool/build.py", "linux", "--prefix", "{prefix}", "--out", "{out}"]
+files = ["{prefix}-linux-x64.tar.gz"]
